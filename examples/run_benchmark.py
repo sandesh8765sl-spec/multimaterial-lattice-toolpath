@@ -1,6 +1,10 @@
-"""Full benchmark comparing naive vs. optimized DIW toolpath strategies.
+"""Benchmark of four toolpath strategies on three 2D two-material lattices.
 
-Evaluates three strategies across three 2D multimaterial lattice geometries:
+Strategies: a random strut order, a greedy nearest-strut planner, and the two
+Eulerian-trail planners. Every strategy gets the same junction pullback and
+switching-lag compensation, so the table compares path planning alone.
+
+Lattices:
 
 1. 4x4 Hexagonal (``graded_rows``, ``strut_length=5.0 mm``)
 2. 4x4 Re-entrant Auxetic (``60 deg``, ``graded_rows``, ``strut_length=5.0 mm``)
@@ -22,11 +26,13 @@ from lattice_planner import (
     apply_junction_pullback,
     apply_switching_lag,
     compute_metrics,
+    compute_node_overlap_area,
     create_graded_hex_lattice,
     create_hexagonal_lattice,
     create_printhead_animation,
     create_reentrant_auxetic_lattice,
     export_gcode,
+    plan_greedy_path,
     plan_naive_path,
     plan_optimized_path,
     plot_junction_pullback_comparison,
@@ -54,7 +60,8 @@ def _print_markdown_table(rows: list[dict[str, object]]) -> None:
         ("Jumps", "num_travel_jumps", ">"),
         ("Switches", "num_material_switches", ">"),
         ("Est. Time (s)", "estimated_print_time_s", ">"),
-        ("Overlap (mm²)", "node_overlap_area_mm2", ">"),
+        ("Overlap before pullback (mm²)", "overlap_before_pullback_mm2", ">"),
+        ("Overlap after (mm²)", "node_overlap_area_mm2", ">"),
         ("Uncomp.", "uncompensable_short_struts", ">"),
     ]
     print("| " + " | ".join(h[0] for h in headers) + " |")
@@ -65,12 +72,9 @@ def _print_markdown_table(rows: list[dict[str, object]]) -> None:
     for row in rows:
         vals = []
         for _, key, _ in headers:
-            if row["strategy"] == "naive" and key == "uncompensable_short_struts":
-                vals.append("—")
-                continue
             v = row[key]
             if isinstance(v, float):
-                if key in ("travel_ratio", "node_overlap_area_mm2"):
+                if key in ("travel_ratio", "node_overlap_area_mm2", "overlap_before_pullback_mm2"):
                     vals.append(f"{v:.3f}")
                 elif key == "estimated_print_time_s":
                     vals.append(f"{v:.1f}")
@@ -99,7 +103,7 @@ def main() -> None:
             create_hexagonal_lattice(
                 4, 4, strut_length=5.0, assignment_mode="graded_rows", width=0.8
             ),
-            "4x4 Hexagonal Lattice (graded_rows): Naive vs. Continuous Multimaterial",
+            "4x4 hexagonal lattice: greedy nearest-strut vs. continuous Eulerian trails",
         ),
         (
             "Reentrant Auxetic 4x4",
@@ -107,7 +111,7 @@ def main() -> None:
             create_reentrant_auxetic_lattice(
                 4, 4, strut_length=5.0, angle_deg=60.0, assignment_mode="graded_rows", width=0.8
             ),
-            "4x4 Re-entrant Auxetic Lattice (60°): Naive vs. Continuous Multimaterial",
+            "4x4 re-entrant auxetic lattice (60°): greedy nearest-strut vs. continuous Eulerian trails",
         ),
         (
             "Graded Hex 4x4",
@@ -115,7 +119,7 @@ def main() -> None:
             create_graded_hex_lattice(
                 4, 4, strut_length=5.0, outer_width=1.2, core_width=0.6, width_profile="rows"
             ),
-            "4x4 Thickness-Graded Hex (0.6–1.2 mm): Naive vs. Continuous Multimaterial",
+            "4x4 thickness-graded hex (0.6–1.2 mm): greedy nearest-strut vs. continuous Eulerian trails",
         ),
     ]
 
@@ -125,45 +129,55 @@ def main() -> None:
         warnings.simplefilter("ignore", UserWarning)
 
         for label, slug, G, fig_title in benchmarks:
-            naive_tp = plan_naive_path(G, seed=SEED)
+            planned = {
+                "naive_random": plan_naive_path(G, seed=SEED),
+                "greedy_nearest": plan_greedy_path(G),
+                "material_grouped_eulerian": plan_optimized_path(
+                    G, strategy="material_grouped_eulerian"
+                ),
+                "continuous_multimaterial": plan_optimized_path(
+                    G, strategy="continuous_multimaterial"
+                ),
+            }
+            pulled = {
+                name: apply_junction_pullback(tp, alpha=PULLBACK_ALPHA)
+                for name, tp in planned.items()
+            }
+            final = {
+                name: apply_switching_lag(tp, lag_mm=L_SWITCH_MM, emit_warnings=False)
+                for name, tp in pulled.items()
+            }
 
-            grouped_raw = plan_optimized_path(G, strategy="material_grouped_eulerian")
-            grouped_pb = apply_junction_pullback(grouped_raw, alpha=PULLBACK_ALPHA)
-            grouped_tp = apply_switching_lag(
-                grouped_pb, lag_mm=L_SWITCH_MM, emit_warnings=False
-            )
-
-            cont_raw = plan_optimized_path(G, strategy="continuous_multimaterial")
-            cont_pb = apply_junction_pullback(cont_raw, alpha=PULLBACK_ALPHA)
-            cont_tp = apply_switching_lag(
-                cont_pb, lag_mm=L_SWITCH_MM, emit_warnings=False
-            )
-
-            for strat_label, tp in [
-                ("naive", naive_tp),
-                ("material_grouped_eulerian", grouped_tp),
-                ("continuous_multimaterial", cont_tp),
-            ]:
+            for strat_label, tp in final.items():
                 metrics = compute_metrics(
                     tp,
                     print_speed=PRINT_SPEED,
                     travel_speed=TRAVEL_SPEED,
                     switch_penalty_s=SWITCH_PENALTY_S,
                 )
+                overlap_before, _, _ = compute_node_overlap_area(planned[strat_label])
                 row: dict[str, object] = {
                     "lattice": label,
                     "strategy": strat_label,
+                    "overlap_before_pullback_mm2": round(overlap_before, 4),
                     **metrics,
                 }
                 rows.append(row)
 
-            # Save per-lattice 300 DPI side-by-side comparison PNG.
+            greedy_tp = final["greedy_nearest"]
+            cont_raw = planned["continuous_multimaterial"]
+            cont_pb = pulled["continuous_multimaterial"]
+            cont_tp = final["continuous_multimaterial"]
+            grouped_tp = final["material_grouped_eulerian"]
+
+            # Side-by-side comparison PNG for each lattice.
             plot_toolpath_comparison(
-                naive_tp,
+                greedy_tp,
                 cont_tp,
                 OUTPUT_DIR / f"comparison_{slug}.png",
                 title=fig_title,
-                optimized_label="Continuous Multimaterial (Pullback + Lag Comp.)",
+                naive_label="Greedy nearest strut",
+                optimized_label="Continuous Eulerian trails",
                 dpi=300,
             )
 
@@ -181,7 +195,7 @@ def main() -> None:
                     fps=18,
                     max_frames=120,
                     dpi=110,
-                    title="4x4 Hexagonal Lattice — DIW Printhead",
+                    title="4x4 hexagonal lattice, continuous Eulerian path",
                 )
                 export_gcode(
                     cont_tp,

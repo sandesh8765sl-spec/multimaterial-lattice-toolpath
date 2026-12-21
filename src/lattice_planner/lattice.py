@@ -1,7 +1,7 @@
 """Parametric 2D multimaterial architected lattice graph generators.
 
 Each generator returns a :class:`networkx.Graph` representing the lattice
-skeleton in millimetres:
+skeleton in millimeters:
 
 - **Nodes** store ``x`` (float), ``y`` (float), and ``pos``
   (``tuple[float, float]``).

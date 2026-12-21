@@ -1,96 +1,120 @@
 # multimaterial-lattice-toolpath
 
-Graph-based print-path planning, nozzle-offset / switching-lag compensation, and G-code generation for **2D multimaterial architected lattices**, targeting **Direct Ink Writing (DIW)** and dual-material extrusion additive manufacturing.
+Python code that plans the print path for flat lattices made of two materials and writes G-code for direct ink writing (DIW). It has three parts: path planning, a small correction at the nodes (junction pullback), and a correction for the old ink still sitting in the nozzle when the material changes (switching lag). Everything here is simulated. None of these paths have been printed yet.
 
-Architected metamaterials (hexagonal honeycombs, re-entrant auxetics, and thickness-graded FEA lattices) pose three intertwined fabrication challenges when extruded directly from graph skeletons:
-1. **Non-productive travel & valve switches** between disconnected struts increase print time, stringing, and ink ooze.
-2. **Junction over-extrusion** where multiple round-capped beads converge causes material pile-up and dimensional distortion.
-3. **Nozzle dead-volume switching lag (`L_switch`)** smears material boundaries unless valve switches are triggered upstream along continuous paths.
+## Background
 
-`multimaterial-lattice-toolpath` solves all three deterministically using NetworkX Eulerian trail decomposition, Shapely exact geometric overlap analysis, upstream arc-length lookback compensation, and clean `G21`/`G90`/`M82` G-code export.
+This project started after I read Z. Li and J. Mueller, "Print path planning and nozzle offset design for multimaterial lattices," *Virtual and Physical Prototyping* 21(1), e2694273 (2026), https://doi.org/10.1080/17452759.2026.2694273. They treat print planning as a rural postman problem, minimize the number of jumps before jump distance, and extend the method to printheads with several nozzles, with printed DIW samples to check it.
 
----
+This repository is a much smaller exercise. It only handles single-layer 2D lattices. It splits each connected piece of the lattice into Eulerian trails, so the jump count meets the lower bound set by the odd-degree nodes, and it adds junction pullback and a simple switching-lag model. It does not implement their heuristic or their nozzle offset design, and there is no multi-nozzle printhead in it.
 
-## Visual Highlights
+## What the code does
 
-### Toolpath Optimization (4×4 Hexagonal Lattice)
-![Naive vs. Continuous Multimaterial toolpath comparison](outputs/comparison_hex.png)
+1. It builds three test lattices, each 4 x 4 cells with 5 mm struts: a hexagonal honeycomb, a re-entrant auxetic (60°), and a graded hexagonal lattice whose strut width goes from 1.2 mm in the outer rows down to 0.6 mm in the core. In all three, the outer rows are material A and the core is material B.
+2. It plans the print order in four ways:
+   - `naive_random` prints the struts in a random order (seed 42). It is only there as a floor.
+   - `greedy_nearest` always moves to the closest unprinted strut end. It ignores material, which is how a simple travel-minimizing planner behaves.
+   - `material_grouped_eulerian` prints all of material A and then all of material B, each in as few continuous trails as possible.
+   - `continuous_multimaterial` uses the fewest trails for the whole lattice and changes material along the way.
+3. Junction pullback: where a trail ends at a node, the round end of the bead lands on top of the beads already there. The code shortens that end by `d = alpha * (w/2) / tan(theta/2)`, where `w` is the strut width and `theta` is the smallest angle to a neighboring strut. Corners in the middle of a trail are left alone, because the nozzle keeps moving there and trimming them would leave a gap.
+4. Switching lag: when the material changes, the nozzle still holds some of the old ink. The code sends the switch command `L_switch` = 2 mm early by walking back along the path. Right after a jump, or on a run shorter than 2 mm, there is not enough path to walk back on, and the results table counts those cases.
+5. It writes G-code (`G21`, `G90`, `M82`, with `T0`/`T1` for the two materials) and saves the figures and the GIF below.
 
-### Junction Pullback Over-Extrusion Reduction
-![Zoomed junction before vs. after pullback](outputs/junction_pullback.png)
+## Why 14 jumps is the minimum
 
-### Animated DIW Printhead Simulation
-![Animated printhead tracing the optimized multimaterial lattice](outputs/printhead_hex.gif)
+Each test lattice has 48 nodes and 63 struts. 30 of the nodes have three struts (odd degree) and the other 18 have two. Every odd node has to be the start or the end of some trail, and a trail has only two ends, so the lattice needs at least 30 / 2 = 15 trails. That means 14 jumps between them, and the continuous planner gets exactly 14.
 
----
+When the two materials are printed separately, each one is its own graph. Material A falls into two separate pieces (the top and bottom rows) and material B into one. Counting odd nodes the same way gives 17 trails in total, so 16 jumps, which is what the grouped planner gets.
 
-## Benchmark Results
+## Results
 
-Generated by [`examples/run_benchmark.py`](examples/run_benchmark.py) (`print_speed=600 mm/min`, `travel_speed=3000 mm/min`, `switch_penalty=1.5 s`, pullback `alpha=1.0`, `L_switch=2.0 mm`, `seed=42`; raw data in [`outputs/benchmark_results.csv`](outputs/benchmark_results.csv)).
+Settings: print speed 600 mm/min, travel speed 3000 mm/min, 1.5 s per material switch, pullback `alpha` = 1.0, `L_switch` = 2.0 mm, seed 42. Every strategy gets the same pullback and lag correction, so the table compares the path planning alone. The numbers come from [`examples/run_benchmark.py`](examples/run_benchmark.py), and the raw data is in [`outputs/benchmark_results.csv`](outputs/benchmark_results.csv).
 
-| Lattice | Strategy | Print (mm) | Travel (mm) | Ratio | Jumps | Switches | Est. Time (s) | Overlap (mm²) | Uncomp. |
-| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| Hexagonal 4x4 | naive | 315.00 | 1154.71 | 3.666 | 62 | 26 | 93.6 | 40.087 | — |
-| Hexagonal 4x4 | material_grouped_eulerian | 285.90 | 92.07 | 0.322 | 16 | 1 | 31.9 | 17.797 | 1 |
-| Hexagonal 4x4 | continuous_multimaterial | 285.90 | 75.05 | 0.263 | 14 | 10 | 45.1 | 17.797 | 4 |
-| Reentrant Auxetic 4x4 | naive | 448.21 | 1015.43 | 2.265 | 61 | 28 | 107.1 | 67.178 | — |
-| Reentrant Auxetic 4x4 | material_grouped_eulerian | 400.33 | 101.02 | 0.252 | 16 | 1 | 43.6 | 39.886 | 1 |
-| Reentrant Auxetic 4x4 | continuous_multimaterial | 400.33 | 62.74 | 0.157 | 14 | 15 | 63.8 | 39.886 | 8 |
-| Graded Hex 4x4 | naive | 315.00 | 1154.71 | 3.666 | 62 | 26 | 93.6 | 51.176 | — |
-| Graded Hex 4x4 | material_grouped_eulerian | 282.25 | 92.17 | 0.327 | 16 | 1 | 31.6 | 22.524 | 1 |
-| Graded Hex 4x4 | continuous_multimaterial | 282.25 | 75.13 | 0.266 | 14 | 10 | 44.7 | 22.524 | 4 |
+Node overlap before pullback is the same for every strategy on a given lattice: 40.09 mm² (hexagonal), 67.18 mm² (auxetic) and 51.18 mm² (graded). The last column is the overlap left after pullback.
 
-**Key Takeaways:**
-- **`material_grouped_eulerian`** cuts non-printing travel by **90.1–92.0%**, reduces switches to **1** per lattice, and drops estimated print time by **59.3–66.2%**.
-- **`continuous_multimaterial`** achieves the lowest travel (**93.5–93.8% reduction**) and fewest jumps (**14**), trading off additional switches handled by upstream lag compensation (`L_switch=2.0 mm`).
-- **Analytic junction pullback (`alpha=1.0`)** reduces exact `shapely` node overlap area by **55.6%** (Hex), **40.6%** (60° Re-entrant Auxetic), and **56.0%** (Graded Hex) while keeping the `unary_union` a single connected component.
-- **`Print (mm)` reduction on optimized rows** (e.g., `315.00 → 285.90 mm` for Hexagonal 4×4) is strictly due to analytical junction pullback trimming strut endpoints at degree ≥ 2 nodes while maintaining **100% single-pass strut coverage** (zero dropped edges).
-- `Uncomp.` counts transitions where upstream lag compensation could not walk backward by `L_switch` (either immediately following a travel jump or when an isolated strut run is shorter than `L_switch`); `naive` displays `—` because pullback and lag compensation are intentionally not applied to the baseline.
+| Lattice | Strategy | Travel (mm) | Jumps | Switches | Switches short of 2 mm | Est. time (s) | Overlap after (mm²) |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Hexagonal | naive_random | 1151.3 | 62 | 26 | 26 | 90.6 | 17.80 |
+| Hexagonal | greedy_nearest | 93.0 | 15 | 10 | 2 | 47.6 | 34.23 |
+| Hexagonal | material_grouped_eulerian | 92.1 | 16 | 1 | 1 | 34.1 | 33.92 |
+| Hexagonal | continuous_multimaterial | 75.1 | 14 | 10 | 4 | 47.3 | 34.54 |
+| Auxetic | naive_random | 1007.6 | 61 | 28 | 28 | 102.3 | 40.27 |
+| Auxetic | greedy_nearest | 83.4 | 16 | 17 | 11 | 70.7 | 57.51 |
+| Auxetic | material_grouped_eulerian | 101.0 | 16 | 1 | 1 | 47.0 | 57.44 |
+| Auxetic | continuous_multimaterial | 62.7 | 14 | 15 | 8 | 67.4 | 58.19 |
+| Graded hex | naive_random | 1150.8 | 62 | 26 | 26 | 90.2 | 22.52 |
+| Graded hex | greedy_nearest | 93.1 | 15 | 10 | 2 | 47.5 | 43.82 |
+| Graded hex | material_grouped_eulerian | 92.2 | 16 | 1 | 1 | 34.0 | 43.74 |
+| Graded hex | continuous_multimaterial | 75.1 | 14 | 10 | 4 | 47.3 | 44.54 |
 
----
+What I take from this:
 
-## Repository Structure
+- The random order loses to every real planner by more than 90% on travel, so the fair comparison is with `greedy_nearest`. Against greedy, the continuous planner cuts travel by about 19% on both hexagonal lattices and about 25% on the auxetic one, and it saves one or two jumps.
+- The time estimate is mostly switch time. The continuous planner travels less than greedy, but it switches material about as often, so it finishes less than a second sooner on the hexagonal lattices.
+- Grouping by material gives one switch per lattice and the shortest estimated time (34 s against 47 s on the hexagonal lattice). This depends on the 1.5 s I charged per switch, which is a guess; on a printhead that switches faster, the order could change. On the auxetic lattice, grouping also costs more travel than greedy (101 mm against 83 mm).
+- Pullback lowers node overlap by only 13 to 15% on the planned paths, since it only trims where a trail actually ends. The random path drops by 40 to 56%, but that is because every strut there is its own trail with two free ends.
+- On the continuous paths, 4 of the 10 switches (hexagonal) and 8 of the 15 (auxetic) could not be moved back the full 2 mm, so with a real dead volume those boundaries would smear. A planner that places switches where there is room behind them would help here.
+
+## Figures
+
+![Greedy nearest strut and continuous Eulerian trails on the 4x4 hexagonal lattice](outputs/comparison_hex.png)
+
+Greedy nearest strut (left) and continuous Eulerian trails (right) on the 4x4 hexagonal lattice. Dashed lines are travel moves and stars are material switches. The same plots for the auxetic and graded lattices are in `outputs/`.
+
+![One node before and after junction pullback](outputs/junction_pullback.png)
+
+One node before and after pullback. Only the strut whose trail ends at this node gets shorter.
+
+![Simulated printhead following the continuous path](outputs/printhead_hex.gif)
+
+## Limitations
+
+- Less overlap at a node is not automatically better. Extra material at a joint may help its strength, so the right amount of pullback is something to measure on printed samples rather than just minimize.
+- The lag model is one fixed length. Real inks are shear-thinning and the pressure takes time to build up and drop, so the right `L_switch` will depend on the ink, the nozzle and the speed.
+- The speeds and the 1.5 s switch time are assumed, not measured.
+- Only single-layer 2D lattices are handled; there is no slicing into layers.
+- Coverage, connectivity, overlap area and the G-code are all checked in simulation only.
+
+## Repository layout
 
 ```text
 multimaterial-lattice-toolpath/
 ├── pyproject.toml
 ├── README.md
 ├── src/lattice_planner/
-│   ├── __init__.py         # Public API exports
-│   ├── lattice.py          # Hexagonal, re-entrant auxetic & graded hex generators
-│   ├── path_solver.py      # Naive baseline + Eulerian trail decomposition planners
-│   ├── offset_engine.py    # Analytic junction pullback & upstream switching-lag compensation
-│   ├── gcode.py            # Dual-material DIW G-code exporter (G21/G90/M82, T0/T1)
-│   ├── metrics.py          # Travel, switches, time, and exact shapely overlap metrics
-│   └── visualize.py        # 300 DPI comparison PNGs, junction zoom & animated GIF
+│   ├── __init__.py         # public functions
+│   ├── lattice.py          # hexagonal, re-entrant auxetic and graded hex lattices
+│   ├── path_solver.py      # random, greedy and Eulerian-trail planners
+│   ├── compensation.py     # junction pullback and switching-lag correction
+│   ├── gcode.py            # two-material DIW G-code (G21/G90/M82, T0/T1)
+│   ├── metrics.py          # travel, jumps, switches, time and node overlap
+│   └── visualize.py        # comparison plots, junction close-up and GIF
 ├── examples/
-│   ├── run_benchmark.py    # Full 3×3 benchmark, CSV, PNGs, GIF, and G-code export
-│   └── graded_hex_demo.py  # Thickness- & material-graded FEA-to-DIW lattice demo
+│   ├── run_benchmark.py    # the table above, plus the CSV, figures and G-code
+│   └── graded_hex_demo.py  # G-code for the graded lattice on its own
 ├── tests/
-│   └── test_planner.py     # Pytest suite (19 unit & integration tests)
-└── outputs/                # Generated CSV, PNGs, GIF, and .gcode deliverables
+│   └── test_planner.py     # 23 pytest tests
+└── outputs/                # generated CSV, PNGs, GIF and G-code
 ```
 
----
+## Running it
 
-## Quickstart
+Python 3.11 or newer.
 
-### Install
 ```bash
 git clone https://github.com/sandesh8765sl-spec/multimaterial-lattice-toolpath.git
 cd multimaterial-lattice-toolpath
-
-# Create a Python 3.11+ virtual environment (venv)
 python -m venv .venv
 source .venv/bin/activate      # Windows PowerShell: .venv\Scripts\Activate.ps1
-
-# Or with Conda:
-# conda create -n lattice_planner python=3.11 -y && conda activate lattice_planner
-
 pip install -e ".[dev]"
+
+python examples/run_benchmark.py
+python examples/graded_hex_demo.py
+pytest -v
 ```
 
-### Python Usage
+A short example:
+
 ```python
 from lattice_planner import (
     GCodeConfig,
@@ -102,35 +126,14 @@ from lattice_planner import (
     plan_optimized_path,
 )
 
-# 1. Generate a thickness- and material-graded hexagonal lattice
 G = create_graded_hex_lattice(
-    nx=4, ny=4, strut_length=5.0,
-    outer_width=1.2, core_width=0.6, width_profile="rows",
+    4, 4, strut_length=5.0, outer_width=1.2, core_width=0.6, width_profile="rows",
 )
 
-# 2. Optimize continuous toolpath (use "material_grouped_eulerian" for minimal switches)
 tp = plan_optimized_path(G, strategy="material_grouped_eulerian")
-
-# 3. Apply junction pullback and upstream dead-volume switching-lag compensation
 tp = apply_junction_pullback(tp, alpha=1.0)
 tp = apply_switching_lag(tp, lag_mm=2.0)
 
-# 4. Inspect quantitative metrics and export dual-material DIW G-code
 print(compute_metrics(tp))
 export_gcode(tp, "outputs/graded_hex_grouped.gcode", config=GCodeConfig(z_hop_min_gap_mm=1.0))
 ```
-
-### Run Benchmarks, Demo & Tests
-```bash
-python examples/run_benchmark.py
-python examples/graded_hex_demo.py
-pytest -v
-```
-
----
-
-## Assumptions & Limitations
-
-- **Idealized dead-volume lag:** Switching-lag compensation models nozzle dead volume as a constant linear upstream arc length (`L_switch`, mm) and does not account for ink viscoelasticity, shear-thinning flow transients, pressure ramp-up/decay, or width-dependent flow velocity.
-- **2D planar single-layer geometry:** All generators, overlap calculations, and G-code exports target single-layer 2D planar lattices (no multi-layer slicing, infill, or overhang support).
-- **Simulation-only verification:** Geometry, coverage, connectivity, overlap area, and G-code syntax are verified computationally; physical DIW extrusion validation (flow calibration, bead width vs. pressure, and actual interface sharpness) is left for future experimental work.

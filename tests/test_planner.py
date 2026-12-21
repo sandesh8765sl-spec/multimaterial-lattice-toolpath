@@ -24,6 +24,7 @@ from lattice_planner import (
     create_reentrant_auxetic_lattice,
     export_gcode,
     generate_gcode_string,
+    plan_greedy_path,
     plan_naive_path,
     plan_optimized_path,
     plot_junction_pullback_comparison,
@@ -176,7 +177,10 @@ def test_pullback_acute_angle_and_collinear_edge_cases() -> None:
             PrintSegment((0.0, 0.0), (5.0 * math.cos(angle), 5.0 * math.sin(angle)), "A", 0.8),
         ]
     )
-    pulled_acute = apply_junction_pullback(acute_tp, alpha=1.0, min_angle_deg=15.0)
+    # keep_continuous=False so the corner is trimmed and the angle clamp is exercised.
+    pulled_acute = apply_junction_pullback(
+        acute_tp, alpha=1.0, min_angle_deg=15.0, keep_continuous=False
+    )
     assert pulled_acute.metadata["pullback_acute_angle_clamps"] == 2
     ov_b, _, parts_b = compute_node_overlap_area(acute_tp)
     ov_a, _, parts_a = compute_node_overlap_area(pulled_acute)
@@ -195,6 +199,45 @@ def test_pullback_acute_angle_and_collinear_edge_cases() -> None:
     pulled_col = apply_junction_pullback(collinear_tp, alpha=1.0)
     assert pulled_col.print_segments[0].end == pytest.approx((5.0, 0.0))
     assert pulled_col.print_segments[1].start == pytest.approx((5.0, 0.0))
+
+
+def test_pullback_keeps_continuous_corners_closed() -> None:
+    # A path that turns a corner without stopping must not be split at the corner.
+    corner_tp = Toolpath(
+        segments=[
+            PrintSegment((5.0, 0.0), (0.0, 0.0), "A", 0.8),
+            PrintSegment((0.0, 0.0), (0.0, 5.0), "A", 0.8),
+        ]
+    )
+    pulled = apply_junction_pullback(corner_tp, alpha=1.0)
+    assert pulled.print_segments[0].end == pytest.approx((0.0, 0.0))
+    assert pulled.print_segments[1].start == pytest.approx((0.0, 0.0))
+    assert pulled.num_travel_jumps == 0
+
+    # The older behavior opens a gap, and the gap is counted as a jump.
+    split = apply_junction_pullback(corner_tp, alpha=1.0, keep_continuous=False)
+    assert split.implicit_gaps()
+    assert split.num_travel_jumps == 1
+
+
+@pytest.mark.parametrize(
+    "strategy", ["material_grouped_eulerian", "continuous_multimaterial"]
+)
+def test_pullback_adds_no_jumps_to_eulerian_paths(strategy) -> None:
+    G = create_hexagonal_lattice(4, 4, strut_length=5.0, assignment_mode="graded_rows")
+    raw = plan_optimized_path(G, strategy=strategy)
+    pulled = apply_junction_pullback(raw, alpha=1.0)
+    assert raw.implicit_gaps() == []
+    assert pulled.implicit_gaps() == []
+    assert pulled.num_travel_jumps == raw.num_travel_jumps
+
+
+def test_greedy_baseline_covers_every_strut() -> None:
+    G = create_reentrant_auxetic_lattice(4, 4, strut_length=5.0, angle_deg=60.0)
+    greedy = plan_greedy_path(G)
+    naive = plan_naive_path(G, seed=42)
+    _assert_exact_coverage(G, greedy)
+    assert greedy.total_travel_length <= naive.total_travel_length
 
 
 # ---------------------------------------------------------------------------

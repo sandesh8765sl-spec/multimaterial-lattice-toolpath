@@ -20,7 +20,7 @@ from shapely.geometry import box
 from shapely.ops import unary_union
 
 from lattice_planner.metrics import compute_node_overlap_area, strut_polygons
-from lattice_planner.offset_engine import SwitchEvent
+from lattice_planner.compensation import SwitchEvent
 from lattice_planner.path_solver import Point2D, PrintSegment, Toolpath
 
 COLOR_MAT_A = "#1B365D"      # Navy
@@ -341,8 +341,8 @@ def plot_junction_pullback_comparison(
     fig.patch.set_facecolor("white")
 
     panels = [
-        (ax1, tp_before, "Before Pullback", global_ov_before, comp_before),
-        (ax2, tp_after, "After Pullback", global_ov_after, comp_after),
+        (ax1, tp_before, "Before pullback", global_ov_before, comp_before),
+        (ax2, tp_after, "After pullback", global_ov_after, comp_after),
     ]
 
     for ax, tp, label, g_ov, n_comp in panels:
@@ -428,7 +428,7 @@ def plot_junction_pullback_comparison(
         bbox_to_anchor=(0.5, 0.01),
     )
 
-    sup = title or f"Junction Pullback Over-Extrusion Reduction (−{red_pct:.1f}% Total Overlap)"
+    sup = title or f"Junction pullback at one node (total overlap {red_pct:.1f}% lower)"
     fig.suptitle(sup, fontsize=12.5, fontweight="bold", y=0.97)
     fig.subplots_adjust(left=0.07, right=0.97, top=0.84, bottom=0.16, wspace=0.22)
     fig.savefig(out, dpi=dpi, facecolor="white")
@@ -614,7 +614,7 @@ def create_printhead_animation(
         )
 
         pct = 100.0 * (s_val / total_len) if total_len > 0 else 100.0
-        header = title or "Optimized Multimaterial DIW Print Simulation"
+        header = title or "Print simulation"
         ax.set_title(
             f"{header}\n{state_txt}  |  Progress: {pct:5.1f}%",
             fontsize=10.2,

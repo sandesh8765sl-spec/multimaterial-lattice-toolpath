@@ -1,7 +1,9 @@
-"""Standalone demo for a thickness- and material-graded hexagonal lattice.
+"""Plan and export G-code for a thickness- and material-graded hexagonal lattice.
 
-Designed as a direct fabrication bridge from 2D thickness-graded lattice FEA
-models to dual-material Direct Ink Writing (DIW) G-code.
+Strut width and material change by row: thick material A struts in the outer
+rows and thin material B struts in the core. The row-wise grading follows the
+idea of my graded-lattice-fea project, but this lattice is generated here and
+is not imported from those Abaqus models.
 """
 
 from __future__ import annotations

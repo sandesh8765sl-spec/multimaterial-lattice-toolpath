@@ -1,9 +1,9 @@
 """Standard G-code exporter for dual-material Direct Ink Writing (DIW).
 
-Emits absolute-coordinate (``G90``), millimetre (``G21``), absolute-extrusion
+Emits absolute-coordinate (``G90``), millimeter (``G21``), absolute-extrusion
 (``M82``) G-code with volumetric extrusion proportional to
 ``segment_length * width * layer_height`` and valve/tool switch commands
-(``T0`` / ``T1``) at compensated :class:`~lattice_planner.offset_engine.SwitchEvent`
+(``T0`` / ``T1``) at compensated :class:`~lattice_planner.compensation.SwitchEvent`
 locations.
 """
 
@@ -14,7 +14,7 @@ from collections import defaultdict
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from lattice_planner.offset_engine import SwitchEvent
+from lattice_planner.compensation import SwitchEvent
 from lattice_planner.path_solver import Point2D, PrintSegment, Toolpath
 
 _POS_TOL = 1e-6
@@ -194,7 +194,7 @@ def generate_gcode_string(
 
     lines.extend(
         [
-            "G21 ; Set units to millimetres",
+            "G21 ; Set units to millimeters",
             "G90 ; Use absolute positioning",
             "M82 ; Absolute extrusion mode",
             "G92 E0.0000 ; Reset extruder",

@@ -1,4 +1,4 @@
-"""Nozzle-offset and switching-lag compensation for DIW lattice toolpaths.
+"""Junction pullback and switching-lag compensation for DIW lattice toolpaths.
 
 Implements two fabrication-aware geometric/process compensations:
 
@@ -151,8 +151,15 @@ def apply_junction_pullback(
     min_angle_deg: float = 15.0,
     max_width_half_ratio: float = 0.95,
     sync_travel: bool = True,
+    keep_continuous: bool = True,
 ) -> Toolpath:
     """Trim strut endpoints inward at nodes with degree >= 2.
+
+    By default only the ends where the nozzle stops (the start and end of each
+    continuous trail) are trimmed. Corners that the path runs straight through
+    are left alone, because trimming them would open a small gap that the
+    printer has to jump across, which undoes the point of planning continuous
+    trails.
 
     At each junction vertex, computes the smallest angle ``theta`` between each
     incident strut and its angular neighbors, then retracts that strut endpoint
@@ -180,6 +187,10 @@ def apply_junction_pullback(
     sync_travel : bool, default=True
         If ``True``, shift existing travel segment endpoints to match adjacent
         trimmed print segment endpoints.
+    keep_continuous : bool, default=True
+        If ``True``, never trim a strut end where the path continues directly
+        into the next print segment. If ``False``, trim every end at every
+        junction (the older behavior, which splits continuous trails).
 
     Returns
     -------
@@ -244,7 +255,21 @@ def apply_junction_pullback(
     pullbacks_mm: list[float] = []
     new_segments: list[PrintSegment] = []
 
-    for seg in toolpath.segments:
+    segs = toolpath.segments
+
+    def _continues_into_next(i: int) -> bool:
+        if i + 1 >= len(segs):
+            return False
+        nxt = segs[i + 1]
+        return (not nxt.is_travel) and _point_key(nxt.start) == _point_key(segs[i].end)
+
+    def _continues_from_prev(i: int) -> bool:
+        if i == 0:
+            return False
+        prv = segs[i - 1]
+        return (not prv.is_travel) and _point_key(prv.end) == _point_key(segs[i].start)
+
+    for i, seg in enumerate(segs):
         if seg.is_travel or seg.length <= _POS_TOL:
             new_segments.append(seg)
             continue
@@ -254,8 +279,11 @@ def apply_junction_pullback(
         k_start = _point_key(seg.start)
         k_end = _point_key(seg.end)
 
+        trim_start = not (keep_continuous and _continues_from_prev(i))
+        trim_end = not (keep_continuous and _continues_into_next(i))
+
         d_start = 0.0
-        if node_degrees.get(k_start, 0) >= 2:
+        if trim_start and node_degrees.get(k_start, 0) >= 2:
             theta_s = min_angles[(k_start, ek)]
             if theta_s < math.radians(min_angle_deg):
                 acute_clamp_count += 1
@@ -270,7 +298,7 @@ def apply_junction_pullback(
             )
 
         d_end = 0.0
-        if node_degrees.get(k_end, 0) >= 2:
+        if trim_end and node_degrees.get(k_end, 0) >= 2:
             theta_e = min_angles[(k_end, ek)]
             if theta_e < math.radians(min_angle_deg):
                 acute_clamp_count += 1
@@ -327,6 +355,7 @@ def apply_junction_pullback(
             "pullback_max_length_ratio": float(max_length_ratio),
             "pullback_max_width_half_ratio": float(max_width_half_ratio),
             "pullback_min_angle_deg": float(min_angle_deg),
+            "pullback_keep_continuous": bool(keep_continuous),
             "pullback_num_trimmed_ends": len(pullbacks_mm),
             "pullback_mean_mm": (
                 float(sum(pullbacks_mm) / len(pullbacks_mm)) if pullbacks_mm else 0.0

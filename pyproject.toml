@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "multimaterial-lattice-toolpath"
 version = "0.1.0"
-description = "Graph-based print-path planning, nozzle-offset and switching-lag compensation, and G-code generation for 2D multimaterial architected lattices."
+description = "Graph-based print-path planning, junction pullback, switching-lag compensation and G-code generation for 2D multimaterial architected lattices."
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
