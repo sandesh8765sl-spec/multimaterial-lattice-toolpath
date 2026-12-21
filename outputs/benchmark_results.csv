@@ -1,0 +1,10 @@
+lattice,strategy,total_print_length_mm,total_travel_length_mm,travel_ratio,num_travel_jumps,num_material_switches,estimated_print_time_s,node_overlap_area_mm2,uncompensable_short_struts,union_area_mm2,num_connected_components
+Hexagonal 4x4,naive,315.0,1154.7104,3.6657,62,26,93.594,40.0867,0,243.5297,1
+Hexagonal 4x4,material_grouped_eulerian,285.9015,92.0668,0.322,16,1,31.931,17.7974,1,242.5403,1
+Hexagonal 4x4,continuous_multimaterial,285.9015,75.0541,0.2625,14,10,45.091,17.7974,4,242.5403,1
+Reentrant Auxetic 4x4,naive,448.2051,1015.4297,2.2655,61,28,107.129,67.1783,0,323.0022,1
+Reentrant Auxetic 4x4,material_grouped_eulerian,400.3251,101.0212,0.2523,16,1,43.553,39.8856,1,311.9908,1
+Reentrant Auxetic 4x4,continuous_multimaterial,400.3251,62.7354,0.1567,14,15,63.787,39.8856,8,311.9908,1
+Graded Hex 4x4,naive,315.0,1154.7104,3.6657,62,26,93.594,51.1764,0,274.1254,1
+Graded Hex 4x4,material_grouped_eulerian,282.2451,92.1725,0.3266,16,1,31.568,22.5244,1,272.1214,1
+Graded Hex 4x4,continuous_multimaterial,282.2451,75.1307,0.2662,14,10,44.727,22.5244,4,272.1214,1
