@@ -1,10 +1,13 @@
-lattice,strategy,total_print_length_mm,total_travel_length_mm,travel_ratio,num_travel_jumps,num_material_switches,estimated_print_time_s,node_overlap_area_mm2,uncompensable_short_struts,union_area_mm2,num_connected_components
-Hexagonal 4x4,naive,315.0,1154.7104,3.6657,62,26,93.594,40.0867,0,243.5297,1
-Hexagonal 4x4,material_grouped_eulerian,285.9015,92.0668,0.322,16,1,31.931,17.7974,1,242.5403,1
-Hexagonal 4x4,continuous_multimaterial,285.9015,75.0541,0.2625,14,10,45.091,17.7974,4,242.5403,1
-Reentrant Auxetic 4x4,naive,448.2051,1015.4297,2.2655,61,28,107.129,67.1783,0,323.0022,1
-Reentrant Auxetic 4x4,material_grouped_eulerian,400.3251,101.0212,0.2523,16,1,43.553,39.8856,1,311.9908,1
-Reentrant Auxetic 4x4,continuous_multimaterial,400.3251,62.7354,0.1567,14,15,63.787,39.8856,8,311.9908,1
-Graded Hex 4x4,naive,315.0,1154.7104,3.6657,62,26,93.594,51.1764,0,274.1254,1
-Graded Hex 4x4,material_grouped_eulerian,282.2451,92.1725,0.3266,16,1,31.568,22.5244,1,272.1214,1
-Graded Hex 4x4,continuous_multimaterial,282.2451,75.1307,0.2662,14,10,44.727,22.5244,4,272.1214,1
+lattice,strategy,overlap_before_pullback_mm2,total_print_length_mm,total_travel_length_mm,travel_ratio,num_travel_jumps,num_material_switches,estimated_print_time_s,node_overlap_area_mm2,uncompensable_short_struts,union_area_mm2,num_connected_components
+Hexagonal 4x4,naive_random,40.0867,285.9015,1151.3377,4.027,62,26,90.617,17.7974,26,242.5403,1
+Hexagonal 4x4,greedy_nearest,40.0867,307.6099,92.9845,0.3023,15,10,47.621,34.2296,2,243.4748,1
+Hexagonal 4x4,material_grouped_eulerian,40.0867,307.148,92.0668,0.2997,16,1,34.056,33.9151,1,243.4198,1
+Hexagonal 4x4,continuous_multimaterial,40.0867,308.0718,75.0541,0.2436,14,10,47.308,34.5441,4,243.5297,1
+Reentrant Auxetic 4x4,naive_random,67.1783,401.0851,1007.6376,2.5123,61,28,102.261,40.273,28,312.2115,1
+Reentrant Auxetic 4x4,greedy_nearest,67.1783,435.2851,83.4382,0.1917,16,17,70.697,57.5137,11,322.3308,1
+Reentrant Auxetic 4x4,material_grouped_eulerian,67.1783,435.2851,101.0212,0.2321,16,1,47.049,57.4413,1,322.4032,1
+Reentrant Auxetic 4x4,continuous_multimaterial,67.1783,436.8051,62.7354,0.1436,14,15,67.435,58.1868,8,322.8737,1
+Graded Hex 4x4,naive_random,51.1764,282.2451,1150.8235,4.0774,62,26,90.241,22.5244,26,272.1214,1
+Graded Hex 4x4,greedy_nearest,51.1764,306.8401,93.0689,0.3033,15,10,47.545,43.8231,2,273.9911,1
+Graded Hex 4x4,material_grouped_eulerian,51.1764,306.4936,92.1725,0.3007,16,1,33.993,43.7404,1,273.9633,1
+Graded Hex 4x4,continuous_multimaterial,51.1764,307.5714,75.1307,0.2443,14,10,47.26,44.5385,4,274.1224,1

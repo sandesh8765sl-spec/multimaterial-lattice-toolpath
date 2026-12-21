@@ -7,7 +7,7 @@ from lattice_planner.lattice import (
     create_reentrant_auxetic_lattice,
 )
 from lattice_planner.metrics import compute_metrics, compute_node_overlap_area
-from lattice_planner.offset_engine import (
+from lattice_planner.compensation import (
     SwitchEvent,
     apply_junction_pullback,
     apply_switching_lag,
@@ -15,6 +15,7 @@ from lattice_planner.offset_engine import (
 from lattice_planner.path_solver import (
     PrintSegment,
     Toolpath,
+    plan_greedy_path,
     plan_naive_path,
     plan_optimized_path,
 )
@@ -41,6 +42,7 @@ __all__ = [
     "create_reentrant_auxetic_lattice",
     "export_gcode",
     "generate_gcode_string",
+    "plan_greedy_path",
     "plan_naive_path",
     "plan_optimized_path",
     "plot_junction_pullback_comparison",

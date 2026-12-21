@@ -100,15 +100,36 @@ class Toolpath:
         """Total extruded path length in mm."""
         return sum(s.length for s in self.segments if not s.is_travel)
 
+    def implicit_gaps(self, tol: float = 1e-6) -> list[float]:
+        """Lengths of gaps between consecutive print segments with no travel move.
+
+        A printer still has to stop extruding and move across such a gap, so it
+        counts as a jump even though no travel segment was written for it.
+        """
+        gaps: list[float] = []
+        prev: PrintSegment | None = None
+        for seg in self.segments:
+            if (
+                prev is not None
+                and not prev.is_travel
+                and not seg.is_travel
+                and _dist(prev.end, seg.start) > tol
+            ):
+                gaps.append(_dist(prev.end, seg.start))
+            prev = seg
+        return gaps
+
     @property
     def total_travel_length(self) -> float:
-        """Total non-extruding travel length in mm."""
-        return sum(s.length for s in self.segments if s.is_travel)
+        """Total non-extruding travel length in mm, including implicit gaps."""
+        explicit = sum(s.length for s in self.segments if s.is_travel)
+        return explicit + sum(self.implicit_gaps())
 
     @property
     def num_travel_jumps(self) -> int:
-        """Number of non-extruding travel moves."""
-        return sum(1 for s in self.segments if s.is_travel)
+        """Number of non-extruding moves, including implicit gaps."""
+        explicit = sum(1 for s in self.segments if s.is_travel)
+        return explicit + len(self.implicit_gaps())
 
     @property
     def num_material_switches(self) -> int:
@@ -382,6 +403,55 @@ def plan_naive_path(
         segments=segments,
         strategy="naive",
         metadata={"seed": seed, "shuffle": shuffle, "num_edges": len(edges)},
+    )
+
+
+def plan_greedy_path(
+    G: nx.Graph,
+    start_pos: Point2D | None = None,
+) -> Toolpath:
+    """Plan a distance-first greedy baseline: always print the nearest unprinted strut.
+
+    From the current nozzle position, pick the unprinted strut with the closest
+    endpoint, print it starting from that endpoint, and repeat. Struts that
+    share the current node are picked first (distance zero), so the path keeps
+    going while it can. Materials are ignored, which is how a simple
+    travel-minimizing planner behaves. This is a fairer baseline than a random
+    strut order.
+
+    Parameters
+    ----------
+    G : networkx.Graph
+        Lattice graph produced by :mod:`lattice_planner.lattice`.
+    start_pos : tuple[float, float] or None, default=None
+        Starting nozzle position in mm. Defaults to ``(0.0, 0.0)``.
+
+    Returns
+    -------
+    Toolpath
+        Baseline toolpath covering every edge exactly once.
+    """
+    edges = sorted((min(u, v), max(u, v)) for u, v in G.edges())
+    remaining = list(edges)
+    current: Point2D = (0.0, 0.0) if start_pos is None else start_pos
+    trails: list[list[tuple[int, int]]] = []
+
+    while remaining:
+        best_idx, best_dir, best_d = 0, (remaining[0][0], remaining[0][1]), float("inf")
+        for idx, (u, v) in enumerate(remaining):
+            for a, b in ((u, v), (v, u)):
+                d = _dist(current, _node_pos(G, a))
+                if d < best_d - 1e-12:
+                    best_idx, best_dir, best_d = idx, (a, b), d
+        remaining.pop(best_idx)
+        trails.append([best_dir])
+        current = _node_pos(G, best_dir[1])
+
+    segments, _ = _trails_to_segments(G, trails, current_pos=None)
+    return Toolpath(
+        segments=segments,
+        strategy="greedy_nearest",
+        metadata={"num_edges": len(edges)},
     )
 
 
